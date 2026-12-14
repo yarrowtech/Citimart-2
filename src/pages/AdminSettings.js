@@ -11,6 +11,7 @@ const TABS = [
   { key: "tickets", label: "Support Tickets", icon: "🎫" },
   { key: "subusers", label: "Subusers", icon: "👥" },
   { key: "vendorInvite", label: "Vendor Invite Email", icon: "📧" },
+  { key: "smtp", label: "Email / SMTP", icon: "✉️" },
   { key: "security", label: "Security", icon: "🔐" },
 ];
 
@@ -86,6 +87,139 @@ const VendorInviteTemplateTab = () => {
         <button className={s.btnPrimary} type="submit" disabled={saving} style={{ marginTop: 14, width: "fit-content" }}>
           {saving ? "Saving…" : "Save Template"}
         </button>
+      </form>
+    </div>
+  );
+};
+
+// ── Email / SMTP tab ─────────────────────────────────────────────────────
+const SmtpTab = () => {
+  const [form, setForm] = useState(null);
+  const [passwordSet, setPasswordSet] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [error, setError] = useState("");
+  const [saved, setSaved] = useState(false);
+  const [testResult, setTestResult] = useState(null);
+
+  const headers = { Authorization: `Bearer ${localStorage.getItem("adminToken")}` };
+
+  const load = useCallback(() => {
+    fetch(`${API_BASE}/admin/settings/smtp`, { headers })
+      .then((res) => res.json())
+      .then((data) => {
+        setPasswordSet(!!data.passwordSet);
+        setForm({ ...data, password: "" });
+      })
+      .catch(() => setError("Failed to load SMTP settings"));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+
+  const handleSave = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    setError("");
+    setSaved(false);
+    try {
+      const res = await fetch(`${API_BASE}/admin/settings/smtp`, {
+        method: "PUT",
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify(form),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Save failed");
+      setSaved(true);
+      setTimeout(() => setSaved(false), 2500);
+      load();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleTest = async () => {
+    setTesting(true);
+    setTestResult(null);
+    try {
+      const res = await fetch(`${API_BASE}/admin/settings/smtp/test`, { method: "POST", headers });
+      const data = await res.json();
+      setTestResult({ ok: res.ok, message: data.message || data.error });
+    } catch (err) {
+      setTestResult({ ok: false, message: err.message });
+    } finally {
+      setTesting(false);
+    }
+  };
+
+  if (!form) return <div className={s.loadingState}>Loading SMTP settings…</div>;
+
+  return (
+    <div className={s.panel}>
+      <div className={s.panelHeader}>
+        <div>
+          <h2 className={s.panelTitle}>Email / SMTP</h2>
+          <p className={s.panelSubtitle}>
+            Configure the SMTP server used to send all platform emails (vendor approvals, invites, order
+            updates). Saved here, not in a server .env file — changes apply immediately, no restart needed.
+          </p>
+        </div>
+      </div>
+      {error && <div className={s.errorState}>{error}</div>}
+      {saved && <div className={`${s.badge} ${s.badgeGreen}`} style={{ width: "fit-content" }}>✓ Saved</div>}
+
+      <form onSubmit={handleSave} className={s.card}>
+        <div className={s.formGrid}>
+          <div className={s.formGroup}>
+            <label>SMTP Host</label>
+            <input className={s.input} placeholder="smtp.gmail.com" value={form.host || ""}
+              onChange={(e) => setForm({ ...form, host: e.target.value })} required />
+          </div>
+          <div className={s.formGroup}>
+            <label>Port</label>
+            <input className={s.input} type="number" value={form.port ?? 587}
+              onChange={(e) => setForm({ ...form, port: parseInt(e.target.value, 10) || 587 })} />
+          </div>
+          <div className={s.formGroup}>
+            <label>SMTP Username</label>
+            <input className={s.input} placeholder="you@yourdomain.com" value={form.user || ""}
+              onChange={(e) => setForm({ ...form, user: e.target.value })} required />
+          </div>
+          <div className={s.formGroup}>
+            <label>SMTP Password {passwordSet && <span style={{ color: "#10b981", fontWeight: 400 }}>(already set)</span>}</label>
+            <input className={s.input} type="password" placeholder={passwordSet ? "Leave blank to keep current password" : "App password"}
+              value={form.password || ""} onChange={(e) => setForm({ ...form, password: e.target.value })} />
+          </div>
+          <div className={s.formGroup}>
+            <label>From Address</label>
+            <input className={s.input} placeholder="no-reply@yourdomain.com" value={form.fromAddress || ""}
+              onChange={(e) => setForm({ ...form, fromAddress: e.target.value })} />
+          </div>
+          <div className={s.formGroup}>
+            <label>Connection Security</label>
+            <select className={s.select} value={form.useTls ? "tls" : "none"}
+              onChange={(e) => setForm({ ...form, useTls: e.target.value === "tls" })}>
+              <option value="tls">STARTTLS (recommended)</option>
+              <option value="none">None</option>
+            </select>
+          </div>
+        </div>
+
+        <div style={{ display: "flex", gap: 10, marginTop: 16, alignItems: "center" }}>
+          <button className={s.btnPrimary} type="submit" disabled={saving}>
+            {saving ? "Saving…" : "Save SMTP Settings"}
+          </button>
+          <button className={s.btnSecondary} type="button" disabled={testing} onClick={handleTest}>
+            {testing ? "Sending…" : "Send Test Email"}
+          </button>
+        </div>
+        {testResult && (
+          <p style={{ marginTop: 10, fontSize: 13.5, color: testResult.ok ? "#15803d" : "#dc2626" }}>
+            {testResult.ok ? "✓ " : "✗ "}{testResult.message}
+          </p>
+        )}
       </form>
     </div>
   );
@@ -516,6 +650,7 @@ const AdminSettings = () => {
       case "tickets": return <TicketsTab />;
       case "subusers": return <SubusersTab />;
       case "vendorInvite": return <VendorInviteTemplateTab />;
+      case "smtp": return <SmtpTab />;
       case "security": return <SecurityTab />;
       default: return null;
     }

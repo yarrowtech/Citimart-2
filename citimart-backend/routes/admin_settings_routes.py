@@ -12,6 +12,8 @@ from database import (
     contact_messages_collection, users_collection,
 )
 from utils.auth_utils import admin_token_required
+from utils.crypto_utils import encrypt_secret
+from utils.email_utils import send_email, invalidate_smtp_cache
 
 admin_settings_bp = Blueprint("admin_settings_bp", __name__, url_prefix="/admin/settings")
 
@@ -186,6 +188,67 @@ def update_vendor_invite_template(current_admin):
         upsert=True,
     )
     return jsonify({"message": "Template updated"}), 200
+
+
+# ── SMTP / outgoing email settings ──────────────────────────────────────────
+# Lets an admin point the platform at their own SMTP server from the UI
+# instead of editing .env and restarting the backend. Password is encrypted
+# at rest (utils/crypto_utils) and never echoed back by GET.
+@admin_settings_bp.route("/smtp", methods=["GET"])
+@admin_token_required
+def get_smtp_settings(current_admin):
+    doc = _get_settings_doc()
+    smtp = doc.get("smtp") or {}
+    return jsonify({
+        "host": smtp.get("host", ""),
+        "port": smtp.get("port", 587),
+        "user": smtp.get("user", ""),
+        "fromAddress": smtp.get("fromAddress", ""),
+        "useTls": smtp.get("useTls", True),
+        "passwordSet": bool(smtp.get("password")),
+    }), 200
+
+
+@admin_settings_bp.route("/smtp", methods=["PUT"])
+@admin_token_required
+def update_smtp_settings(current_admin):
+    data = request.get_json(silent=True) or {}
+    host = (data.get("host") or "").strip()
+    user = (data.get("user") or "").strip()
+    if not host or not user:
+        return jsonify({"error": "host and user are required"}), 400
+
+    updates = {
+        "smtp.host": host,
+        "smtp.port": int(data.get("port") or 587),
+        "smtp.user": user,
+        "smtp.fromAddress": (data.get("fromAddress") or user).strip(),
+        "smtp.useTls": bool(data.get("useTls", True)),
+    }
+    password = data.get("password")
+    if password:  # blank means "keep the existing password" — never overwrite with empty
+        updates["smtp.password"] = encrypt_secret(password)
+
+    platform_settings_collection.update_one({"_id": _SETTINGS_DOC_ID}, {"$set": updates}, upsert=True)
+    invalidate_smtp_cache()
+    return jsonify({"message": "SMTP settings updated"}), 200
+
+
+@admin_settings_bp.route("/smtp/test", methods=["POST"])
+@admin_token_required
+def test_smtp_settings(current_admin):
+    to_email = current_admin.get("email")
+    if not to_email:
+        return jsonify({"error": "Your admin account has no email on file"}), 400
+
+    sent = send_email(
+        to_email,
+        "Citimart SMTP test email",
+        "This is a test email from Citimart's admin settings. If you received this, your SMTP configuration works.",
+    )
+    if not sent:
+        return jsonify({"error": "Failed to send test email — check your SMTP settings"}), 502
+    return jsonify({"message": f"Test email sent to {to_email}"}), 200
 
 
 # ── Admin accounts (Security tab) ───────────────────────────────────────────

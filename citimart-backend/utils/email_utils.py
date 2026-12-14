@@ -62,6 +62,7 @@ Citimart Team
 '''
 
 import smtplib
+import time
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from dotenv import load_dotenv
@@ -70,33 +71,89 @@ from datetime import datetime
 
 load_dotenv()
 
-EMAIL_HOST = os.getenv('EMAIL_HOST')
-EMAIL_PORT = int(os.getenv('EMAIL_PORT', '587'))
-EMAIL_HOST_USER = os.getenv('EMAIL_HOST_USER')
-EMAIL_HOST_PASSWORD = os.getenv('EMAIL_HOST_PASSWORD')
+# Fallback used only until an admin saves SMTP settings through the Admin
+# Settings UI — see _get_smtp_config() below. Kept so existing deployments
+# that only have .env configured keep working unchanged.
+ENV_EMAIL_HOST = os.getenv('EMAIL_HOST')
+ENV_EMAIL_PORT = int(os.getenv('EMAIL_PORT', '587'))
+ENV_EMAIL_HOST_USER = os.getenv('EMAIL_HOST_USER')
+ENV_EMAIL_HOST_PASSWORD = os.getenv('EMAIL_HOST_PASSWORD')
 FRONTEND_URL = os.getenv('FRONTEND_URL')
+
+_SMTP_CACHE = {"config": None, "fetched_at": 0.0}
+_SMTP_CACHE_TTL_SECONDS = 60
+
+
+def invalidate_smtp_cache():
+    """Call right after an admin saves new SMTP settings so the next
+    send_email() picks them up immediately instead of waiting out the TTL."""
+    _SMTP_CACHE["config"] = None
+    _SMTP_CACHE["fetched_at"] = 0.0
+
+
+def _get_smtp_config():
+    """Admin-configured SMTP settings (Mongo, password encrypted at rest)
+    take priority; .env is the fallback for deployments that haven't set
+    anything in the Admin Settings UI yet. Result is cached briefly so a
+    burst of emails doesn't hit the DB every time."""
+    now = time.time()
+    cached = _SMTP_CACHE["config"]
+    if cached is not None and now - _SMTP_CACHE["fetched_at"] < _SMTP_CACHE_TTL_SECONDS:
+        return cached
+
+    config = {
+        "host": ENV_EMAIL_HOST,
+        "port": ENV_EMAIL_PORT,
+        "user": ENV_EMAIL_HOST_USER,
+        "password": ENV_EMAIL_HOST_PASSWORD,
+        "from_address": ENV_EMAIL_HOST_USER,
+        "use_tls": True,
+    }
+    try:
+        from database import platform_settings_collection
+        from utils.crypto_utils import decrypt_secret
+        doc = platform_settings_collection.find_one({"_id": "platform"}) or {}
+        smtp = doc.get("smtp") or {}
+        if smtp.get("host") and smtp.get("user"):
+            config = {
+                "host": smtp["host"],
+                "port": int(smtp.get("port") or 587),
+                "user": smtp["user"],
+                "password": decrypt_secret(smtp.get("password", "")) or ENV_EMAIL_HOST_PASSWORD,
+                "from_address": smtp.get("fromAddress") or smtp["user"],
+                "use_tls": bool(smtp.get("useTls", True)),
+            }
+    except Exception as e:
+        print("SMTP config lookup failed, falling back to .env:", e)
+
+    _SMTP_CACHE["config"] = config
+    _SMTP_CACHE["fetched_at"] = now
+    return config
+
 
 # ----------------------------
 # Generic send_email
 # ----------------------------
 def send_email(to_email, subject, body, html=False):
+    config = _get_smtp_config()
     try:
         msg = MIMEMultipart("alternative")
         msg['Subject'] = subject
-        msg['From'] = EMAIL_HOST_USER
+        msg['From'] = config["from_address"] or config["user"]
         msg['To'] = to_email
 
         if html:
             part = MIMEText(body, "html")
         else:
             part = MIMEText(body, "plain")
-        
+
         msg.attach(part)
 
-        server = smtplib.SMTP(EMAIL_HOST, EMAIL_PORT)
-        server.starttls()
-        server.login(EMAIL_HOST_USER, EMAIL_HOST_PASSWORD)
-        server.sendmail(EMAIL_HOST_USER, [to_email], msg.as_string())
+        server = smtplib.SMTP(config["host"], config["port"])
+        if config["use_tls"]:
+            server.starttls()
+        server.login(config["user"], config["password"])
+        server.sendmail(config["user"], [to_email], msg.as_string())
         server.quit()
         print("Email sent successfully.")
         return True
