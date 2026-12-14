@@ -920,12 +920,14 @@ ROLE_DEFAULT_PERMISSIONS = {
     "Marketing Manager": ["media", "promotions", "campaigns", "vendor_invites"],
     "Support Staff": ["complaints", "faq", "content", "reports", "customer_crm", "chat"],
     "Moderator": ["segmentation", "promotions", "content", "campaigns", "reports", "analytics", "customer_crm", "chat"],
+    # Scoped to one vendor (parentId) — add/edit/delete that vendor's products only.
+    "Product Manager": ["products"],
 }
 
 ALL_PERMISSIONS = [
     "segmentation", "promotions", "content", "reports",
     "merchandise", "complaints", "analytics", "campaigns", "faq", "media",
-    "vendor_invites", "customer_crm", "chat"
+    "vendor_invites", "customer_crm", "chat", "products"
 ]
 
 import jwt
@@ -935,6 +937,22 @@ from bson import ObjectId
 from config import JWT_SECRET_KEY
 from database import subusers_collection, users_collection, vendors_collection
 from utils.email_utils import send_subuser_invitation_email
+
+
+def _decode_admin_token(req):
+    """Vendor-scoped subusers can add/edit/delete that vendor's products on
+    their behalf, so — unlike the other parent types here — creating or
+    retargeting one can't be left open. Returns the decoded payload if the
+    request carries a valid admin JWT, else None."""
+    auth = req.headers.get("Authorization", "")
+    parts = auth.split()
+    if len(parts) != 2 or parts[0] != "Bearer":
+        return None
+    try:
+        payload = jwt.decode(parts[1], JWT_SECRET_KEY, algorithms=["HS256"])
+    except jwt.PyJWTError:
+        return None
+    return payload if payload.get("role") == "admin" else None
 
 # ---------- Create Subuser ----------
 @admin_bp.route("/subusers", methods=["POST"])
@@ -950,6 +968,16 @@ def create_subuser():
         # Require parentId for Customer/Vendor only
         if parent_type in ["Customer", "Vendor"] and not data.get("parentId"):
             return jsonify({"error": "parentId is required for Customers or Vendors"}), 400
+
+        if parent_type == "Vendor":
+            if not _decode_admin_token(request):
+                return jsonify({"error": "Admin authorization required to create a vendor-scoped subuser"}), 401
+            try:
+                vendor = vendors_collection.find_one({"_id": ObjectId(data.get("parentId"))})
+            except Exception:
+                vendor = None
+            if not vendor:
+                return jsonify({"error": "Vendor not found"}), 404
 
         role = data.get("role")
         incoming_permissions = data.get("permissions")
@@ -1011,6 +1039,14 @@ def update_subuser(subuser_id):
         data = request.get_json()
         update_fields = {}
 
+        existing_subuser = subusers_collection.find_one({"_id": ObjectId(subuser_id)}, {"parentType": 1})
+        touches_vendor_scope = (
+            data.get("parentType") == "Vendor"
+            or (existing_subuser and existing_subuser.get("parentType") == "Vendor")
+        )
+        if touches_vendor_scope and not _decode_admin_token(request):
+            return jsonify({"error": "Admin authorization required to modify a vendor-scoped subuser"}), 401
+
         if "email" in data:
             update_fields["email"] = data["email"]
 
@@ -1020,6 +1056,13 @@ def update_subuser(subuser_id):
             update_fields["parentType"] = data["parentType"]
 
         if "parentId" in data:
+            if data["parentType"] == "Vendor":
+                try:
+                    vendor = vendors_collection.find_one({"_id": ObjectId(data.get("parentId"))})
+                except Exception:
+                    vendor = None
+                if not vendor:
+                    return jsonify({"error": "Vendor not found"}), 404
             update_fields["parentId"] = data["parentId"] if data["parentType"] not in ["Admin", "Merchandise", "Marketing"] else None
 
         if "role" in data:

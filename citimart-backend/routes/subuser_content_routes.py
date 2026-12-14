@@ -10,7 +10,7 @@ from bson import ObjectId
 from flask import Blueprint, request, jsonify
 
 import cloudinary.uploader
-from database import faqs_collection, content_snippets_collection, media_library_collection, offers_collection
+from database import faqs_collection, content_snippets_collection, media_library_collection, offers_collection, vendors_collection
 from utils.auth_utils import subuser_token_required, require_permission
 from routes.offers_routes import serialize_offer, update_offer_status, extract_offer_data
 
@@ -300,6 +300,93 @@ def subuser_delete_offer(current_subuser, offer_id):
 def subuser_reports(current_subuser):
     from routes.admin_dashboard_routes import dashboard_summary
     return dashboard_summary()
+
+
+# ── Products (scoped to the one vendor named by this subuser's parentId) ──
+# Reuses the real vendor product routes rather than duplicating their logic
+# — same validation, SKU generation, and ownership rules, just invoked with
+# the parent vendor's identity instead of a vendor's own login.
+def _vendor_identity_for(current_subuser):
+    """Returns (current_vendor_dict, error_response) — error_response is
+    None on success. Scoping is enforced here, not trusted from the client:
+    the vendor comes from the subuser's own stored parentId, never a value
+    the request could supply."""
+    if current_subuser.get("parentType") != "Vendor":
+        return None, (jsonify({"error": "This subuser is not scoped to a vendor"}), 403)
+    try:
+        vendor = vendors_collection.find_one({"_id": ObjectId(current_subuser.get("parentId"))})
+    except Exception:
+        vendor = None
+    if not vendor:
+        return None, (jsonify({"error": "Parent vendor not found"}), 404)
+    vendor["_id"] = str(vendor["_id"])
+    vendor["role"] = "vendor"
+    return vendor, None
+
+
+@subuser_content_bp.route("/products/meta", methods=["GET"])
+@subuser_token_required
+@require_permission("products")
+def subuser_products_meta(current_subuser):
+    """The parent vendor's approved category tree, so the add/edit form only
+    offers choices the backend will actually accept."""
+    current_vendor, err = _vendor_identity_for(current_subuser)
+    if err:
+        return err
+    return jsonify({
+        "approved_categories": current_vendor.get("approved_categories", []),
+        "approved_subcategories": current_vendor.get("approved_subcategories", {}),
+        "approved_childcategories": current_vendor.get("approved_childcategories", {}),
+    }), 200
+
+
+@subuser_content_bp.route("/products", methods=["GET"])
+@subuser_token_required
+@require_permission("products")
+def subuser_list_products(current_subuser):
+    current_vendor, err = _vendor_identity_for(current_subuser)
+    if err:
+        return err
+    from routes.vendor_routes import get_my_products
+    # .__wrapped__ — get_my_products is itself wrapped in @token_required,
+    # which (via functools.wraps) decodes its OWN Authorization header
+    # rather than accepting an injected identity. Calling the undecorated
+    # function directly is what lets us run it as this vendor on the
+    # subuser's behalf, the same way other panels reuse admin/vendor logic.
+    return get_my_products.__wrapped__(current_vendor)
+
+
+@subuser_content_bp.route("/products", methods=["POST"])
+@subuser_token_required
+@require_permission("products")
+def subuser_add_product(current_subuser):
+    current_vendor, err = _vendor_identity_for(current_subuser)
+    if err:
+        return err
+    from routes.vendor_routes import add_product
+    return add_product.__wrapped__(current_vendor)
+
+
+@subuser_content_bp.route("/products/<product_id>", methods=["PUT"])
+@subuser_token_required
+@require_permission("products")
+def subuser_update_product(current_subuser, product_id):
+    current_vendor, err = _vendor_identity_for(current_subuser)
+    if err:
+        return err
+    from routes.vendor_routes import update_product
+    return update_product.__wrapped__(current_vendor, product_id)
+
+
+@subuser_content_bp.route("/products/<product_id>", methods=["DELETE"])
+@subuser_token_required
+@require_permission("products")
+def subuser_delete_product(current_subuser, product_id):
+    current_vendor, err = _vendor_identity_for(current_subuser)
+    if err:
+        return err
+    from routes.vendor_routes import delete_product
+    return delete_product.__wrapped__(current_vendor, product_id)
 
 
 # ── Merchandise (product + stock overview) ─────────────────────────────────

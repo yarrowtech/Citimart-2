@@ -16,6 +16,7 @@ const rolePermissions = {
   ],
   "Marketing Manager": ["media", "promotions", "campaigns", "vendor_invites"],
   "Support Staff": ["complaints", "faq", "content", "reports", "customer_crm", "chat"],
+  "Product Manager": ["products"],
   Moderator: [
     "segmentation",
     "promotions",
@@ -38,6 +39,7 @@ const roleRedirects = {
   "Merchandise Manager": "/subuser/dashboard",
   "Marketing Manager": "/subuser/dashboard",
   "Support Staff": "/subuser/dashboard",
+  "Product Manager": "/subuser/dashboard",
   Moderator: "/subuser/dashboard",
 };
 
@@ -64,6 +66,7 @@ const AdminSubusers = () => {
       vendor_invites: false,
       customer_crm: false,
       chat: false,
+      products: false,
     },
   });
 
@@ -131,9 +134,13 @@ const AdminSubusers = () => {
   const handleAddSubuser = async (e) => {
     e.preventDefault();
     try {
+      const headers = { "Content-Type": "application/json" };
+      if (form.parentType === "Vendor") {
+        headers.Authorization = `Bearer ${localStorage.getItem("adminToken")}`;
+      }
       const res = await fetch(`${API_BASE}/admin/subusers`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify({ ...form, redirectUrl: roleRedirects[form.role] }),
       });
       const data = await res.json();
@@ -209,9 +216,13 @@ const AdminSubusers = () => {
 
   const handleSaveEdit = async (id) => {
     try {
+      const headers = {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${localStorage.getItem("adminToken")}`,
+      };
       const res = await fetch(`${API_BASE}/admin/subusers/${id}`, {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify({ ...editForm, redirectUrl: roleRedirects[editForm.role] }),
       });
       const data = await res.json();

@@ -15,6 +15,7 @@ import VendorReviewPanel from "./panels/VendorReviewPanel";
 import VendorInvitePanel from "./panels/VendorInvitePanel";
 import CustomerCrmPanel from "./panels/CustomerCrmPanel";
 import SupportInboxPanel from "./panels/SupportInboxPanel";
+import ProductsPanel from "./panels/ProductsPanel";
 
 const POLL_CHAT_MS = 20000;
 
@@ -27,6 +28,7 @@ const ROLE_THEMES = {
   "Merchandise Manager": { accent: "#ec4899", accent2: "#db2777", icon: "🛍️" },
   "Marketing Manager": { accent: "#8b5cf6", accent2: "#7c3aed", icon: "📣" },
   "Support Staff": { accent: "#0ea5e9", accent2: "#0284c7", icon: "🎧" },
+  "Product Manager": { accent: "#14b8a6", accent2: "#0d9488", icon: "📦" },
   "Moderator": { accent: "#ef4444", accent2: "#dc2626", icon: "🛡️" },
 };
 const DEFAULT_THEME = { accent: "#6366f1", accent2: "#8b5cf6", icon: "🧑‍💼" };
@@ -47,6 +49,7 @@ const TAB_DEFS = [
   { key: "vendor_invites", label: "Invite Vendors", icon: "📧", Component: VendorInvitePanel },
   { key: "customer_crm", label: "Customer CRM", icon: "🤝", Component: CustomerCrmPanel },
   { key: "chat", label: "Support Inbox", icon: "💬", Component: SupportInboxPanel },
+  { key: "products", label: "Products", icon: "📦", Component: ProductsPanel },
 ];
 
 const SubuserDashboard = () => {
