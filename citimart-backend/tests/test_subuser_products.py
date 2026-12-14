@@ -127,6 +127,29 @@ class TestSubuserProductsMeta:
         assert set(data["approved_categories"]) == {"Clothing", "Footwear"}
 
 
+class TestSubuserProductManagerCanManageCategories:
+    """A Product Manager subuser only holds the 'products' permission, but
+    needs to add the category tree entries their products go into — the same
+    /subuser/categories tool merchandise-permission subusers already use."""
+
+    def test_products_permission_alone_can_list_and_create_categories(self, client):
+        vendor_id = _seed_vendor()
+        headers, _ = _create_vendor_subuser_direct(vendor_id)
+        res = client.get("/subuser/categories", headers=headers)
+        assert res.status_code == 200
+
+        res = client.post("/subuser/categories", json={
+            "category": "Subuser Created Category", "subcategories": [],
+        }, headers=headers)
+        assert res.status_code in (200, 201)
+
+    def test_neither_permission_still_rejected(self, client):
+        vendor_id = _seed_vendor()
+        headers, _ = _create_vendor_subuser_direct(vendor_id, permissions={"products": False})
+        res = client.get("/subuser/categories", headers=headers)
+        assert res.status_code == 403
+
+
 class TestSubuserProductCrud:
     def test_add_list_update_delete_full_cycle(self, client):
         vendor_id = _seed_vendor(approved_categories=["Clothing"])

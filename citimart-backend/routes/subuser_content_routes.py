@@ -416,9 +416,13 @@ def subuser_update_complaint(current_subuser, complaint_id):
 
 
 # ── Categories (reuse the existing admin category tree tool) ──────────────
+# Also reachable with just "products" — a Product Manager subuser needs to be
+# able to add the category/subcategory/childcategory a new product belongs to,
+# the same way an admin would, without being granted full "merchandise" access
+# (inventory + collections) they didn't ask for.
 @subuser_content_bp.route("/categories", methods=["GET"])
 @subuser_token_required
-@require_permission("merchandise")
+@require_any_permission("merchandise", "products")
 def subuser_get_categories(current_subuser):
     from routes.category_routes import get_categories
     return get_categories()
@@ -426,7 +430,7 @@ def subuser_get_categories(current_subuser):
 
 @subuser_content_bp.route("/categories", methods=["POST"])
 @subuser_token_required
-@require_permission("merchandise")
+@require_any_permission("merchandise", "products")
 def subuser_add_category(current_subuser):
     from routes.category_routes import add_category
     return add_category()
@@ -434,7 +438,7 @@ def subuser_add_category(current_subuser):
 
 @subuser_content_bp.route("/categories/edit", methods=["PUT"])
 @subuser_token_required
-@require_permission("merchandise")
+@require_any_permission("merchandise", "products")
 def subuser_edit_category(current_subuser):
     from routes.category_routes import edit_category
     return edit_category()
@@ -442,7 +446,7 @@ def subuser_edit_category(current_subuser):
 
 @subuser_content_bp.route("/categories/delete", methods=["DELETE"])
 @subuser_token_required
-@require_permission("merchandise")
+@require_any_permission("merchandise", "products")
 def subuser_delete_category(current_subuser):
     from routes.category_routes import delete_category
     return delete_category()

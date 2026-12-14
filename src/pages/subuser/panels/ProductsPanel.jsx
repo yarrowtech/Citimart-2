@@ -1,6 +1,12 @@
 import React, { useEffect, useState, useCallback, useMemo } from "react";
 import { API_BASE } from "../../../config";
 import s from "../SubuserShared.module.css";
+import CategoriesPanel from "./CategoriesPanel";
+
+const SUB_TABS = [
+  { key: "catalog", label: "Products" },
+  { key: "categories", label: "Categories" },
+];
 
 const BLANK_VARIANT = () => ({ colorName: "", colorHex: "#000000", size: "", stock: "", sku: "" });
 
@@ -9,7 +15,7 @@ const BLANK_FORM = () => ({
   category: "", subcategory: "", childcategory: "", variants: [],
 });
 
-const ProductsPanel = ({ token }) => {
+const CatalogTab = ({ token }) => {
   const [products, setProducts] = useState([]);
   const [meta, setMeta] = useState({ approved_categories: [], approved_subcategories: {}, approved_childcategories: {} });
   const [loading, setLoading] = useState(true);
@@ -270,6 +276,29 @@ const ProductsPanel = ({ token }) => {
           </div>
         </>
       )}
+    </div>
+  );
+};
+
+const ProductsPanel = ({ token }) => {
+  const [subTab, setSubTab] = useState("catalog");
+
+  return (
+    <div className={s.panel}>
+      <div style={{ display: "flex", gap: 6 }}>
+        {SUB_TABS.map((t) => (
+          <button
+            key={t.key}
+            className={subTab === t.key ? s.btnPrimary : s.btnSecondary}
+            onClick={() => setSubTab(t.key)}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {subTab === "catalog" && <CatalogTab token={token} />}
+      {subTab === "categories" && <CategoriesPanel token={token} />}
     </div>
   );
 };
