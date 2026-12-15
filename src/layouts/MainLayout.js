@@ -428,7 +428,7 @@ const MainLayout = () => {
             </div>
           </div>
           <div className={styles.copyright}>
-            &copy; 2025 CITIMART. All rights reserved.
+            &copy; 2026 CITIMART. All rights reserved.
             <br />
             A unit of LOURDES TEXTILE PVT. LTD.
           </div>
